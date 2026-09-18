@@ -21,6 +21,7 @@ from homeassistant.helpers.entity import generate_entity_id
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import Throttle
 
+from .calendar_time import next_china_time
 from .const import DEFAULT_NAME, DOMAIN
 from . import holiday
 from . import lunar
@@ -206,7 +207,7 @@ class ChineseHolidaySensor(SensorEntity):
         return self.localizedAttributes
 
     # ------------------------------------------------------------------
-    # 定时器：每天凌晨 00:00:15 强制更新
+    # 定时器：每天北京时间 00:00:15 强制更新
     # ------------------------------------------------------------------
 
     def _setup_update_listener(self) -> None:
@@ -215,10 +216,9 @@ class ChineseHolidaySensor(SensorEntity):
             self._setup_update_listener()
             self._hass.async_add_executor_job(self._update)
 
-        now = datetime.datetime.utcnow() + timedelta(hours=8)
-        next_midnight = (
-            datetime.datetime.strptime(now.strftime("%Y-%m-%d"), "%Y-%m-%d")
-            + timedelta(days=1, seconds=15)
+        next_midnight = next_china_time(
+            datetime.datetime.now(datetime.timezone.utc),
+            (datetime.time(0, 0, 15),),
         )
         evt.async_track_point_in_time(self._hass, _listener, next_midnight)
 
@@ -233,18 +233,9 @@ class ChineseHolidaySensor(SensorEntity):
             # notify() 包含阻塞操作，放入线程执行
             threading.Thread(target=self.notify, daemon=True).start()
 
-        now = datetime.datetime.utcnow() + timedelta(hours=8)
-        notify_dates = []
-        for t in self._notify_times:
-            dt_str = now.strftime("%Y-%m-%d") + " " + str(t)
-            notify_dates.append(
-                datetime.datetime.strptime(dt_str, "%Y-%m-%d %H:%M:%S")
-            )
-
-        notify_d = next((d for d in notify_dates if d > now), None)
-        if not notify_d:
-            notify_d = notify_dates[0] + timedelta(days=1)
-
+        notify_d = next_china_time(
+            datetime.datetime.now(datetime.timezone.utc), self._notify_times
+        )
         evt.async_track_point_in_time(self._hass, _listener, notify_d)
 
     # ------------------------------------------------------------------
